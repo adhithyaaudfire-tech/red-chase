@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>adhigta7 - Lambo Red-Light Chase 3D</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #5aa0dc; font-family: Arial, sans-serif; }
+  canvas { display: block; }
+  #hud {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #stats {
+    background: rgba(15, 20, 32, 0.85);
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 0.4px;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  #fs-btn {
+    pointer-events: auto;
+    background: #2b3140;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.25);
+    padding: 9px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+  #fs-btn:hover { background: #3c4459; }
+  #alert {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #ff4b4b;
+    font-size: 24px;
+    font-weight: 900;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.75);
+    pointer-events: none;
+    z-index: 10;
+    text-align: center;
+  }
+  #controls-hint {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    background: rgba(15, 20, 32, 0.72);
+    color: #e6ecf5;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    pointer-events: none;
+    z-index: 10;
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="stats">LAMBO | 0 km/h | PTS 0 | Rs 10,000 | CLEAR</div>
+  <button id="fs-btn">Fullscreen</button>
+</div>
+<div id="alert"></div>
+<div id="controls-hint"><b>WASD / Arrows:</b> Drive &bull; <b>P:</b> Pay Fine (when busted) &bull; <b>R:</b> Reset &bull; <b>F11:</b> Fullscreen</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x5aa0dc);
+scene.fog = new THREE.Fog(0x5aa0dc, 180, 520);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.65);
+sun.position.set(80, 140, 60);
+scene.add(sun);
+
+function makeBox(w, h, d, colorHex, x, y, z, parent = scene) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = new THREE.MeshLambertMaterial({ color: colorHex });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+// Ground & Roads
+makeBox(540, 1, 540, 0x2e703a, 0, -0.5, 0);
+
+const roadXs = [-150, -75, 0, 75, 150];
+const roadZs = [-150, -75, 0, 75, 150];
+
+roadXs.forEach(rx => {
+  makeBox(16, 0.2, 460, 0x1c1c22, rx, 0.05, 0);
+  for (let z = -210; z <= 210; z += 24) {
+    makeBox(0.8, 0.06, 10, 0xebebeb, rx, 0.16, z);
+  }
+});
+
+roadZs.forEach(rz => {
+  makeBox(460, 0.2, 16, 0x1c1c22, 0, 0.05, rz);
+  for (let x = -210; x <= 210; x += 24) {
+    makeBox(10, 0.06, 0.8, 0xebebeb, x, 0.16, rz);
+  }
+});
+
+// City buildings
+const wallCols = [0xd2d6de, 0xb9c0cc, 0xa0a8b6];
+for (let i = 0; i < roadXs.length - 1; i++) {
+  for (let j = 0; j < roadZs.length - 1; j++) {
+    const cx = (roadXs[i] + roadXs[i + 1]) / 2;
+    const cz = (roadZs[j] + roadZs[j + 1]) / 2;
+    const offsets = [[-16, -16], [16, -16], [-16, 16], [16, 16]];
+    offsets.forEach(([ox, oz]) => {
+      const h = 8 + Math.random() * 14;
+      const col = wallCols[Math.floor(Math.random() * wallCols.length)];
+      makeBox(13, h, 13, col, cx + ox, h / 2, cz + oz);
+    });
+  }
+}
+
+// Traffic Lights
+const lights = [];
+const bulbGeo = new THREE.SphereGeometry(0.95, 12, 12);
+roadXs.forEach(rx => {
+  roadZs.forEach(rz => {
+    makeBox(0.6, 5.5, 0.6, 0x404048, rx + 10, 2.75, rz + 10);
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0x28e646 });
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+    bulb.position.set(rx + 10, 5.9, rz + 10);
+    scene.add(bulb);
+    lights.push({ x: rx, z: rz, bulb, state: 'GREEN' });
+  });
+});
+
+// Car builder (Lambo & Police)
+function buildLambo(x, z, bodyColor, isPolice = false) {
+  const root = new THREE.Group();
+  root.position.set(x, 0.15, z);
+  makeBox(2.3, 0.65, 5.2, bodyColor, 0, 0.65, 0, root);
+  makeBox(1.85, 0.55, 2.3, 0x19202a, 0, 1.22, -0.2, root);
+  makeBox(2.45, 0.14, 0.55, 0x141418, 0, 1.35, -2.35, root);
+  [[-1.18, 1.65], [1.18, 1.65], [-1.18, -1.65], [1.18, -1.65]].forEach(([wx, wz]) => {
+    makeBox(0.35, 0.78, 0.95, 0x121216, wx, 0.4, wz, root);
+  });
+  makeBox(0.5, 0.2, 0.15, 0xfffad2, -0.75, 0.72, 2.62, root);
+  makeBox(0.5, 0.2, 0.15, 0xfffad2, 0.75, 0.72, 2.62, root);
+
+  let sirenR = null, sirenB = null;
+  if (isPolice) {
+    sirenR = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.28, 0.45), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+    sirenR.position.set(-0.45, 1.58, 0);
+    root.add(sirenR);
+    sirenB = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.28, 0.45), new THREE.MeshBasicMaterial({ color: 0x2266ff }));
+    sirenB.position.set(0.45, 1.58, 0);
+    root.add(sirenB);
+  }
+  scene.add(root);
+  return { root, sirenR, sirenB };
+}
+
+const lambo = buildLambo(0, 0, 0xf5c80f, false).root;
+
+const policeCars = [
+  [-75, -75],
+  [75, -75],
+  [-150, 75]
+].map(([px, pz]) => {
+  const p = buildLambo(px, pz, 0x183078, true);
+  return { root: p.root, sirenR: p.sirenR, sirenB: p.sirenB };
+});
+
+// NPC Traffic Cars
+const trafficCols = [0xe1e6ee, 0x4187d7, 0xd75f46, 0x5faf78, 0xa57dd2];
+const trafficCars = [];
+for (let i = 0; i < 18; i++) {
+  const axis = i % 2 === 0 ? 'z' : 'x';
+  const dir = Math.floor(i / 2) % 2 === 0 ? 1 : -1;
+  const col = trafficCols[Math.floor(Math.random() * trafficCols.length)];
+  let x, z, rotY;
+  if (axis === 'z') {
+    x = roadXs[i % roadXs.length] + 3.0 * dir;
+    z = (Math.random() * 380) - 190;
+    rotY = dir > 0 ? 0 : Math.PI;
+  } else {
+    x = (Math.random() * 380) - 190;
+    z = roadZs[i % roadZs.length] + 3.0 * dir;
+    rotY = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+  }
+  const ent = makeBox(2.2, 1.25, 4.6, col, x, 0.8, z);
+  ent.rotation.y = rotY;
+  trafficCars.push({ ent, axis, dir, speed: 18 + Math.random() * 12, cooldown: 0 });
+}
+
+// Checkpoints
+const checkpoints = [
+  new THREE.Vector3(75, 0.25, 0),
+  new THREE.Vector3(150, 0.25, 150),
+  new THREE.Vector3(-150, 0.25, 150),
+  new THREE.Vector3(-150, 0.25, -150),
+  new THREE.Vector3(0, 0.25, 0)
+];
+let cpIdx = 0;
+const cpMarker = new THREE.Mesh(
+  new THREE.BoxGeometry(10, 0.3, 10),
+  new THREE.MeshBasicMaterial({ color: 0x28e678, transparent: true, opacity: 0.75 })
+);
+cpMarker.position.copy(checkpoints[0]);
+scene.add(cpMarker);
+
+// Game state
+let speed = 0;
+let lapScore = 0;
+let money = 10000;
+const FINE = 250;
+let wanted = false;
+let escapeTimer = 0;
+let busted = false;
+let prevCell = null;
+let lightClock = 0;
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === 'p' && busted && money >= FINE) {
+    money -= FINE;
+    busted = false;
+    wanted = false;
+    escapeTimer = 0;
+    speed = 0;
+    lambo.position.set(0, 0.15, 0);
+    lambo.rotation.y = 0;
+  }
+  if (k === 'r') {
+    speed = 0;
+    wanted = false;
+    escapeTimer = 0;
+    busted = false;
+    lambo.position.set(0, 0.15, 0);
+    lambo.rotation.y = 0;
+  }
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+const fsBtn = document.getElementById('fs-btn');
+fsBtn.addEventListener('click', () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const statsEl = document.getElementById('stats');
+const alertEl = document.getElementById('alert');
+let lastTime = performance.now();
+
+function currentLightState(x, z) {
+  for (const l of lights) {
+    if (Math.abs(x - l.x) < 16 && Math.abs(z - l.z) < 16) return l.state;
+  }
+  return 'GREEN';
+}
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  // Cycle traffic lights
+  lightClock += dt;
+  const phase = Math.floor(lightClock / 6) % 3;
+  const states = ['GREEN', 'YELLOW', 'RED'];
+  lights.forEach((l, i) => {
+    const st = states[(phase + i) % 3];
+    l.state = st;
+    l.bulb.material.color.setHex(st === 'GREEN' ? 0x28e646 : (st === 'YELLOW' ? 0xf5d723 : 0xf02d2d));
+  });
+
+  // Update NPC traffic
+  for (const tc of trafficCars) {
+    tc.cooldown = Math.max(0, tc.cooldown - dt);
+    const step = tc.speed * tc.dir * dt;
+    if (tc.axis === 'z') {
+      tc.ent.position.z += step;
+      if (tc.ent.position.z > 210) tc.ent.position.z = -210;
+      if (tc.ent.position.z < -210) tc.ent.position.z = 210;
+    } else {
+      tc.ent.position.x += step;
+      if (tc.ent.position.x > 210) tc.ent.position.x = -210;
+      if (tc.ent.position.x < -210) tc.ent.position.x = 210;
+    }
+
+    if (!busted && tc.cooldown <= 0 && tc.ent.position.distanceTo(lambo.position) < 4.5) {
+      tc.cooldown = 1.2;
+      speed *= 0.45;
+      money = Math.max(0, money - 50);
+      const push = new THREE.Vector3().subVectors(lambo.position, tc.ent.position).normalize();
+      lambo.position.x += push.x * 2.2;
+      lambo.position.z += push.z * 2.2;
+    }
+  }
+
+  // Player controls
+  if (!busted) {
+    if (keys['w'] || keys['arrowup']) speed = Math.min(speed + 78 * dt, 96);
+    else if (keys['s'] || keys['arrowdown']) speed = Math.max(speed - 85 * dt, -26);
+    else speed *= Math.max(0, 1 - 1.6 * dt);
+
+    const steer = 2.1 * dt * (speed >= 0 ? 1 : -1);
+    if (keys['a'] || keys['arrowleft']) lambo.rotation.y += steer;
+    if (keys['d'] || keys['arrowright']) lambo.rotation.y -= steer;
+
+    const fwd = new THREE.Vector3(Math.sin(lambo.rotation.y), 0, Math.cos(lambo.rotation.y));
+    lambo.position.addScaledVector(fwd, speed * dt);
+    lambo.position.x = Math.max(-210, Math.min(210, lambo.position.x));
+    lambo.position.z = Math.max(-210, Math.min(210, lambo.position.z));
+
+    const cell = `${Math.round(lambo.position.x / 75)},${Math.round(lambo.position.z / 75)}`;
+    if (prevCell !== null && cell !== prevCell && Math.abs(speed) > 18) {
+      if (currentLightState(lambo.position.x, lambo.position.z) === 'RED') {
+        wanted = true;
+        escapeTimer = 0;
+      }
+    }
+    prevCell = cell;
+
+    if (lambo.position.distanceTo(checkpoints[cpIdx]) < 18) {
+      lapScore += 100;
+      money += 150;
+      cpIdx = (cpIdx + 1) % checkpoints.length;
+      cpMarker.position.copy(checkpoints[cpIdx]);
+    }
+  }
+
+  // Police AI
+  let closestDist = 999;
+  const flashOn = Math.floor(now / 100) % 2 === 0;
+  for (const p of policeCars) {
+    if (wanted && !busted) {
+      p.root.lookAt(lambo.position.x, p.root.position.y, lambo.position.z);
+      const pf = new THREE.Vector3(Math.sin(p.root.rotation.y), 0, Math.cos(p.root.rotation.y));
+      p.root.position.addScaledVector(pf, 54 * dt);
+      const d = p.root.position.distanceTo(lambo.position);
+      closestDist = Math.min(closestDist, d);
+      p.sirenR.material.color.setHex(flashOn ? 0xff2222 : 0x460000);
+      p.sirenB.material.color.setHex(!flashOn ? 0x2266ff : 0x000046);
+      if (d < 5.2) {
+        busted = true;
+        speed = 0;
+      }
+    } else {
+      p.sirenR.material.color.setHex(0x3c0000);
+      p.sirenB.material.color.setHex(0x00003c);
+    }
+  }
+
+  if (wanted && !busted) {
+    if (closestDist > 115) {
+      escapeTimer += dt;
+      if (escapeTimer >= 4.0) {
+        wanted = false;
+        escapeTimer = 0;
+        money += 300;
+      }
+    } else {
+      escapeTimer = Math.max(0, escapeTimer - dt * 0.5);
+    }
+  }
+
+  // Smooth chase camera
+  const back = new THREE.Vector3(-Math.sin(lambo.rotation.y), 0, -Math.cos(lambo.rotation.y));
+  const camTarget = lambo.position.clone().addScaledVector(back, 21).add(new THREE.Vector3(0, 11, 0));
+  camera.position.lerp(camTarget, Math.min(1, 7 * dt));
+  camera.lookAt(lambo.position.x, lambo.position.y + 1.5, lambo.position.z);
+
+  const kmh = Math.floor(Math.abs(speed) * 3.1);
+  let stateStr = 'CLEAR';
+  alertEl.textContent = '';
+  if (busted) {
+    stateStr = `BUSTED! [P: Pay Rs ${FINE}]`;
+    alertEl.textContent = 'POLICE ARRESTED YOU';
+  } else if (wanted) {
+    stateStr = `WANTED (Escape ${escapeTimer.toFixed(1)}/4.0s)`;
+    alertEl.textContent = 'RED LIGHT VIOLATION - OUTRUN POLICE!';
+  }
+  statsEl.textContent = `LAMBO | ${kmh} km/h | PTS ${lapScore} | Rs ${money.toLocaleString()} | ${stateStr}`;
+
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
